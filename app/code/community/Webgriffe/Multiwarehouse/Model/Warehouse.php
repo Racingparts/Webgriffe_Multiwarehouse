@@ -11,10 +11,28 @@ class Webgriffe_Multiwarehouse_Model_Warehouse extends Mage_Core_Model_Abstract
     protected function _beforeSave()
     {
         $calendar = Mage::getModel('wgmulti/delivery_calendar');
-        if (!$calendar->validateInterval($this->getDeliveryDaysMin(), $this->getDeliveryDaysMax())) {
+        $fields = array('delivery_days_min', 'delivery_days_max', 'delivery_batch_day', 'delivery_batch_cutoff');
+        $keys = array_flip($fields);
+        $changes = array_intersect_key($this->getData(), $keys);
+        $saved = array();
+        // Partial model updates must validate against stored values without rewriting omitted fields.
+        if ($this->getId() && count($changes) < count($fields)) {
+            $saved = array_intersect_key(Mage::getModel('wgmulti/warehouse')->load($this->getId())->getData(), $keys);
+        }
+        $delivery = array_replace(array_fill_keys($fields, null), $saved, $changes);
+        if (!$calendar->validateInterval($delivery['delivery_days_min'], $delivery['delivery_days_max'])) {
             Mage::throwException(Mage::helper('wgmulti')->__('Enter both delivery limits as whole numbers from 0 to 365, with minimum not greater than maximum.'));
         }
-        foreach (array('delivery_days_min', 'delivery_days_max') as $field) {
+        if (!$calendar->validWeekly($delivery['delivery_batch_day'], $delivery['delivery_batch_cutoff'])
+            || ($calendar->weeklyDays($delivery['delivery_batch_day']) !== array()
+                && $calendar->interval($delivery['delivery_days_min'], $delivery['delivery_days_max']) === null)) {
+            Mage::throwException(Mage::helper('wgmulti')->__('Select weekly batch days, an HH:MM cutoff and both delivery limits, or leave both weekly fields blank.'));
+        }
+        if ($this->hasData('delivery_batch_day')) {
+            $days = $calendar->weeklyDays($delivery['delivery_batch_day']);
+            $this->setDeliveryBatchDay($days ? implode(',', $days) : null);
+        }
+        foreach ($fields as $field) {
             if ($this->getData($field) === '') {
                 $this->setData($field, null);
             }

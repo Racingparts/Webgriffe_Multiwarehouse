@@ -76,6 +76,20 @@ class Webgriffe_Multiwarehouse_Block_Adminhtml_Warehouse_Edit_Tab_Form
             ));
         }
 
+        $days = array();
+        foreach (array(1 => 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday') as $day => $label) {
+            $days[] = array('value' => $day, 'label' => $this->__($label));
+        }
+        $delivery->addField('delivery_batch_day', 'multiselect', array(
+            'name' => 'delivery_batch_day', 'label' => $this->__('Weekly batch days'), 'values' => $days,
+            'can_be_empty' => true, 'size' => 7,
+            'note' => $this->__('Select one or more days. Leave the days and cutoff empty to disable weekly scheduling.'),
+        ));
+        $delivery->addField('delivery_batch_cutoff', 'text', array(
+            'name' => 'delivery_batch_cutoff', 'label' => $this->__('Weekly batch cutoff'),
+            'note' => $this->__('HH:MM in the store timezone, shared by all selected days. Delivery limits start from the next available batch.'),
+        ));
+
         if (Mage::getSingleton('adminhtml/session')->getWarehouseData())
         {
             $form->setValues(Mage::getSingleton('adminhtml/session')->getWarehouseData());

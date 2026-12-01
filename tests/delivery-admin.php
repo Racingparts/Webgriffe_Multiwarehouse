@@ -78,6 +78,27 @@ try {
         adminDeliveryAssert($tabs->getTab('inventory')->getContent() === 'untouched', 'Unsupported type modified.');
     }
     adminDeliveryAssert($before === $read->fetchAll($read->select()->from($resource->getTableName('eav/entity_attribute'))->where('attribute_group_id = ?', $groupId)), 'Attribute assignments changed.');
+    $originalItem = Mage::registry('item_data');
+    Mage::unregister('item_data');
+    Mage::register('item_data', new Varien_Object(array('delivery_days_min' => 2, 'delivery_days_max' => 3,
+        'delivery_batch_day' => '2,5', 'delivery_batch_cutoff' => '09:00')));
+    try {
+        $warehouseHtml = $layout->createBlock('wgmulti/adminhtml_warehouse_edit_tab_form')->toHtml();
+        $dom = new DOMDocument();
+        @$dom->loadHTML('<?xml encoding="UTF-8">' . $warehouseHtml);
+        $xpath = new DOMXPath($dom);
+        adminDeliveryAssert($xpath->query('//select[@name="delivery_batch_day[]" and @multiple]/option[@selected]')->length === 2, 'Expected two selected weekdays.');
+        foreach (array(2, 5) as $day) {
+            adminDeliveryAssert($xpath->query('//select[@name="delivery_batch_day[]"]/option[@value="' . $day . '" and @selected]')->length === 1, 'Weekly day missing or not selected.');
+        }
+        adminDeliveryAssert($xpath->query('//select[@name="delivery_batch_day[]"]/option')->length === 7, 'Expected seven weekdays.');
+        adminDeliveryAssert($xpath->query('//input[@type="hidden" and @name="delivery_batch_day" and @value=""]')->length === 1, 'Missing empty-selection submission.');
+        adminDeliveryAssert($xpath->query('//input[@name="delivery_batch_cutoff" and @value="09:00"]')->length === 1, 'Weekly cutoff missing.');
+        file_put_contents('/tmp/wgmulti-delivery-weekly-admin.html', $warehouseHtml);
+    } finally {
+        Mage::unregister('item_data');
+        if ($originalItem) { Mage::register('item_data', $originalItem); }
+    }
     echo "PASS: native delivery fields moved to Inventory, values/locks/inheritance preserved, no duplicates or unrelated tab changes; no database writes.\n";
 } finally {
     Mage::unregister('product');

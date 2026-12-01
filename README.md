@@ -1,4 +1,4 @@
-Delivery estimates (1.0.7)
+Delivery estimates (1.0.9)
 ==========================
 
 Warehouse edit forms now accept optional `delivery_days_min` and
@@ -6,6 +6,26 @@ Warehouse edit forms now accept optional `delivery_days_min` and
 must not exceed maximum. These are the TOTAL time until customer delivery,
 including supplier lead time and transit, not just the supplier dispatch time.
 No existing warehouse lead times are populated automatically.
+
+Each warehouse can optionally select one or more **Weekly batch days**
+(Monday-Sunday multiselect) and a **Weekly batch cutoff** (`HH:MM`, store timezone,
+shared by all selected days). Supply both or neither; clear both to disable.
+With a schedule, the delivery interval starts from the next matching weekly
+batch, not the order date; orders strictly after the cutoff move to the next
+selected day. Exactly at HH:MM:00 the current batch still applies. The global daily
+cutoff does not shift a weekly batch. Holidays/weekends remain excluded from
+transit days; if the batch date itself is excluded, transit counting starts
+from the next business day (the weekly occurrence is not cancelled).
+
+For example Tuesday as the only selected day, 09:00 plus 2-3 business days normally means Thursday-Friday.
+After Tuesday 09:00 it means the following week's Thursday-Friday. Displayed
+business days include the wait until the batch. Mixed warehouse allocations
+compare actual date bounds, waiting for the slowest required stock. No schedule
+is assigned automatically, and existing unscheduled estimates stay unchanged.
+With Tuesday and Friday selected, missing Tuesday's cutoff uses Friday's batch,
+not the next Tuesday. The existing `delivery_batch_day` column stores canonical
+comma-separated ISO weekday numbers (for example `2,5`); 1.0.9 widens it without
+changing existing single-day selections. The cutoff and interval fields are unchanged.
 
 The same optional product attributes appear in the admin product editor's
 **Inventory > Delivery estimate** section for simple products in all attribute
@@ -70,7 +90,7 @@ config/layout/translate caches, then apply only this module's pending setup:
 php8.3 public/shell/multiwarehouse-delivery.php --install
 ```
 
-The installer validates the two warehouse columns and product attributes and
+The installer validates warehouse delivery/schedule columns and product attributes and
 does not enable the feature or fill any intervals. Clean config/layout/translate
 caches again, set reviewed lead times and calendar, and enable for the desired
 store. No full reindex or full cache flush is required. Existing FPC pages may

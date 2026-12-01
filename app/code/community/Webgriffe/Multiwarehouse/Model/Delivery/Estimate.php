@@ -41,17 +41,22 @@ class Webgriffe_Multiwarehouse_Model_Delivery_Estimate
         $resource = Mage::getSingleton('core/resource');
         $db = $resource->getConnection('core_read');
         $rows = $db->fetchAll($db->select()->from(array('p' => $resource->getTableName('wgmulti/warehouse_product')), array('qty'))
-            ->join(array('w' => $resource->getTableName('wgmulti/warehouse')), 'w.id = p.warehouse_id', array('delivery_days_min', 'delivery_days_max'))
+            ->join(array('w' => $resource->getTableName('wgmulti/warehouse')), 'w.id = p.warehouse_id', array('delivery_days_min', 'delivery_days_max', 'delivery_batch_day', 'delivery_batch_cutoff'))
             ->where('p.product_id = ?', (int)$product->getId())->order(array('w.position ASC', 'w.id ASC', 'p.id ASC')));
         $calendar = Mage::getModel('wgmulti/delivery_calendar');
-        $interval = $rows ? $this->allocate($rows, $qty) : $calendar->interval($product->getDeliveryDaysMin(), $product->getDeliveryDaysMax());
+        $storeId = $product->getStoreId();
+        $now = new DateTimeImmutable('now', new DateTimeZone(Mage::getStoreConfig('general/locale/timezone', $storeId)));
+        $cutoff = trim((string)Mage::getStoreConfig('catalog/wgmulti_delivery/cutoff', $storeId));
+        $excluded = $calendar->excludedDates((string)Mage::getStoreConfig('catalog/wgmulti_delivery/excluded_dates', $storeId));
+        if ($rows) {
+            $result = $this->allocateDates($rows, $qty, $now, $cutoff, $excluded);
+            return $result === null ? null : array_merge(array('status' => 'estimate'), $result);
+        }
+        $interval = $calendar->interval($product->getDeliveryDaysMin(), $product->getDeliveryDaysMax());
         if ($interval === null) {
             return null;
         }
-        $storeId = $product->getStoreId();
-        $now = new DateTimeImmutable('now', new DateTimeZone(Mage::getStoreConfig('general/locale/timezone', $storeId)));
-        $dates = $calendar->dates($interval, $now, trim((string)Mage::getStoreConfig('catalog/wgmulti_delivery/cutoff', $storeId)),
-            $calendar->excludedDates((string)Mage::getStoreConfig('catalog/wgmulti_delivery/excluded_dates', $storeId)));
+        $dates = $calendar->dates($interval, $now, $cutoff, $excluded);
         return array('status' => 'estimate', 'min_days' => $interval[0], 'max_days' => $interval[1],
             'min_date' => $dates[0], 'max_date' => $dates[1]);
     }
@@ -65,21 +70,68 @@ class Webgriffe_Multiwarehouse_Model_Delivery_Estimate
 
     public function allocate(array $rows, float $qty): ?array
     {
+        $allocated = $this->allocation($rows, $qty);
+        if ($allocated === null) {
+            return null;
+        }
         $min = $max = 0;
+        foreach ($allocated as $row) {
+            $min = max($min, (int)$row['delivery_days_min']);
+            $max = max($max, (int)$row['delivery_days_max']);
+        }
+        return array($min, $max);
+    }
+
+    public function allocateDates(array $rows, float $qty, DateTimeImmutable $now, string $cutoff, array $excluded): ?array
+    {
+        $allocated = $this->allocation($rows, $qty);
+        if ($allocated === null) {
+            return null;
+        }
+        $calendar = Mage::getModel('wgmulti/delivery_calendar');
+        $minDate = $maxDate = '';
+        $min = $max = 0;
+        $weekly = false;
+        foreach ($allocated as $row) {
+            $interval = $calendar->interval($row['delivery_days_min'], $row['delivery_days_max']);
+            $day = $row['delivery_batch_day'] ?? null;
+            $time = $row['delivery_batch_cutoff'] ?? null;
+            if ($day !== null && $day !== '') {
+                $weekly = true;
+                $dates = $calendar->weeklyDates($interval, $now, $day, $time, $excluded);
+            } else {
+                $dates = $calendar->dates($interval, $now, $cutoff, $excluded);
+            }
+            $minDate = max($minDate, $dates[0]);
+            $maxDate = max($maxDate, $dates[1]);
+            $min = max($min, $interval[0]);
+            $max = max($max, $interval[1]);
+        }
+        if ($weekly) {
+            list($min, $max) = $calendar->remainingDays(array($minDate, $maxDate), $now, $excluded);
+        }
+        return array('min_days' => $min, 'max_days' => $max, 'min_date' => $minDate, 'max_date' => $maxDate);
+    }
+
+    protected function allocation(array $rows, float $qty): ?array
+    {
+        if (!is_finite($qty) || $qty <= 0) {
+            return null;
+        }
+        $allocated = array();
         $calendar = Mage::getModel('wgmulti/delivery_calendar');
         foreach ($rows as $row) {
             if ((float)$row['qty'] <= 0) {
                 continue;
             }
             $interval = $calendar->interval($row['delivery_days_min'], $row['delivery_days_max']);
-            if ($interval === null) {
+            if ($interval === null || !$calendar->validWeekly($row['delivery_batch_day'] ?? null, $row['delivery_batch_cutoff'] ?? null)) {
                 return null;
             }
-            $min = max($min, $interval[0]);
-            $max = max($max, $interval[1]);
+            $allocated[] = $row;
             $qty -= (float)$row['qty'];
             if ($qty <= 0.00001) {
-                return array($min, $max);
+                return $allocated;
             }
         }
         return null;

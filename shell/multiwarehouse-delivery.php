@@ -24,6 +24,11 @@ class Webgriffe_Multiwarehouse_Delivery_Shell extends Mage_Shell_Abstract
                 Mage::throwException('Delivery schema validation failed.');
             }
         }
+        foreach (array('delivery_batch_day', 'delivery_batch_cutoff') as $field) {
+            if (!$db->tableColumnExists($resource->getTableName('wgmulti/warehouse'), $field)) {
+                Mage::throwException('Weekly delivery schema validation failed.');
+            }
+        }
         echo "Multiwarehouse delivery schema installed. No delivery intervals or store configuration were changed.\n";
     }
 }

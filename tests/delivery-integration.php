@@ -109,6 +109,40 @@ try {
     }
     deliveryAssert($service->estimate($load($p->getId()), 13), null, 'No fallback on insufficient warehouse stock');
     $w = Mage::getModel('wgmulti/warehouse')->load($warehouses[0]);
+    $w->setDeliveryBatchDay(2)->setDeliveryBatchCutoff('09:00')->save();
+    $reloaded = Mage::getModel('wgmulti/warehouse')->load($w->getId());
+    deliveryAssert(array((int)$reloaded->getDeliveryBatchDay(), $reloaded->getDeliveryBatchCutoff()), array(2, '09:00'), 'Weekly schedule round trip');
+    $weekly = $service->estimate($load($p->getId()), 1);
+    deliveryAssert($weekly['status'] ?? null, 'estimate', 'Weekly schedule used by product service');
+    $w->setDeliveryBatchDay(array('5', '2', '2'))->save();
+    $reloaded = Mage::getModel('wgmulti/warehouse')->load($w->getId());
+    deliveryAssert($reloaded->getDeliveryBatchDay(), '2,5', 'Multiselect normalized and saved');
+    Mage::getModel('wgmulti/warehouse')->setId($w->getId())->setPosition(0)->save();
+    $reloaded = Mage::getModel('wgmulti/warehouse')->load($w->getId());
+    deliveryAssert(array($reloaded->getDeliveryBatchDay(), $reloaded->getDeliveryBatchCutoff()), array('2,5', '09:00'), 'Unrelated partial save preserves weekly schedule');
+    Mage::getModel('wgmulti/warehouse')->setId($w->getId())->setDeliveryBatchCutoff('10:00')->save();
+    $reloaded = Mage::getModel('wgmulti/warehouse')->load($w->getId());
+    deliveryAssert(array($reloaded->getDeliveryBatchDay(), $reloaded->getDeliveryBatchCutoff()), array('2,5', '10:00'), 'Partial cutoff update uses saved weekdays and bounds');
+    Mage::getModel('wgmulti/warehouse')->setId($w->getId())->setDeliveryBatchDay(array('5', '3', '3'))->save();
+    $reloaded = Mage::getModel('wgmulti/warehouse')->load($w->getId());
+    deliveryAssert(array($reloaded->getDeliveryBatchDay(), $reloaded->getDeliveryBatchCutoff()), array('3,5', '10:00'), 'Partial weekday update normalized without clearing cutoff');
+    Mage::getModel('wgmulti/warehouse')->setId($w->getId())->setDeliveryDaysMin(2)->save();
+    foreach (array(array('delivery_days_max' => 0), array('delivery_batch_day' => array()), array('delivery_batch_cutoff' => '25:00')) as $invalid) {
+        try {
+            Mage::getModel('wgmulti/warehouse')->setId($w->getId())->addData($invalid)->save();
+            throw new RuntimeException('Invalid partial delivery update saved.');
+        } catch (Mage_Core_Exception $e) { }
+    }
+    $w = Mage::getModel('wgmulti/warehouse')->load($w->getId());
+    deliveryAssert(array((int)$w->getDeliveryDaysMin(), (int)$w->getDeliveryDaysMax(), $w->getDeliveryBatchDay(), $w->getDeliveryBatchCutoff()),
+        array(2, 2, '3,5', '10:00'), 'Rejected partial updates preserve saved configuration');
+    try {
+        $w->setDeliveryBatchCutoff('25:00')->save();
+        throw new RuntimeException('Invalid weekly schedule saved.');
+    } catch (Mage_Core_Exception $e) { }
+    $w->setDeliveryBatchDay(array())->setDeliveryBatchCutoff('')->save();
+    $reloaded = Mage::getModel('wgmulti/warehouse')->load($w->getId());
+    deliveryAssert(array($reloaded->getDeliveryBatchDay(), $reloaded->getDeliveryBatchCutoff()), array(null, null), 'Weekly schedule cleared');
     $w->setDeliveryDaysMin(null)->setDeliveryDaysMax(null)->save();
     deliveryAssert($service->estimate($load($p->getId()), 1), null, 'Unknown higher priority lead time');
     $w->setDeliveryDaysMin(1)->setDeliveryDaysMax(2)->save();
