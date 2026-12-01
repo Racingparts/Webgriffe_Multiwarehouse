@@ -44,7 +44,25 @@ the allocated warehouses (the complete quantity must arrive). The feature does
 not change stock deduction, checkout, order splitting or warehouse priority.
 Configurable products require a valid, complete selection and use the selected
 simple child's data. Unselected/invalid variants and unsupported product types
-(bundle, grouped, virtual, downloadable) do not receive an invented date.
+(grouped, virtual, downloadable) do not receive an invented date.
+
+Bundles use selected simple components, not the parent delivery attributes.
+Native select/radio/checkbox/multiselect choices, native option quantities and
+the bundle count are included. Repeated child products across selections share
+one aggregated stock requirement. The latest minimum/maximum dates of all
+components determine when the complete bundle can arrive. Native minimum,
+maximum and quantity-increment purchase rules are checked per selection before
+stock is aggregated; the aggregate is not treated as a single purchase line.
+Weekly warehouse schedules still apply. An unselected optional component has no effect.
+Missing required choices return a selection prompt; unknown stock/lead times,
+invalid ownership and unavailable children do not produce a promise.
+
+The effective OpenMage bundle type prepares request-local configuration in full
+mode, without saving a quote, order, stock or processing a file-upload queue.
+This respects the existing Zengento Bundle individual quantity and conditional
+custom-option rules when installed. Parent custom options are sent only for
+bundles; file options and non-simple selected components are unsupported and
+fail closed. Requests are bounded to 100 selections/options and 64 KiB of input.
 
 Enable under **System > Configuration > Catalog > Inventory > Multiwarehouse Delivery
 Estimate** at the narrowest needed store scope. It defaults to OFF.
@@ -61,8 +79,8 @@ delivery and notes that advance payment can shift the estimate.
 The product-page block is added to `product.info.extrahint`. Its cacheable HTML
 contains only an empty placeholder, product ID and store URL, never delivery
 dates. One initial AJAX request reads the current quantity and selected variant.
-For configurable products it waits until synchronous window-load handlers finish,
-so Amasty's automatic variant selection is included in that first request.
+For configurable/bundle products it waits until synchronous window-load handlers
+finish, so automatic selections and component quantity controls are initialized.
 There is no polling, visibility handler, page-show handler or periodic refresh.
 An already open page keeps its displayed date until an actual selection/quantity
 change or a page reload. No Amasty FPC source or block-cache configuration changes
@@ -79,9 +97,6 @@ below the cart button and ahead of payment calculators. Its compact template
 omits the optional disclaimer; the JS supports templates without that element.
 Its slot reserves compact space during quantity/variant changes. Unavailable
 estimates and request failures collapse the slot; a later selection can restore it.
-Bundle products remain unsupported: their chosen selections, component quantities,
-shared stock and full-order completion need a separate implementation. A bundle
-parent's interval must never be treated as an estimate for its components.
 
 Deployment: back up the database, deploy the package and matching theme, clean
 config/layout/translate caches, then apply only this module's pending setup:
@@ -105,6 +120,7 @@ php8.3 vendor/webgriffe/multiwarehouse/tests/delivery.php
 php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-integration.php
 php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-admin.php
 node vendor/webgriffe/multiwarehouse/tests/delivery-js.mjs
+php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-bundle.php
 ```
 
 The admin rendering test checks native Inventory integration, locked fields,
@@ -119,6 +135,19 @@ php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-integration.php --prepare-
 node vendor/webgriffe/multiwarehouse/tests/delivery-browser.mjs
 php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-integration.php --cleanup-browser
 ```
+
+Bundle integration tests use process-local EAV collections for unindexed,
+transactional fixtures. Browser tests use the configured flat catalogue normally:
+
+```bash
+php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-bundle.php --prepare-browser
+php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-bundle.php --index-browser
+node vendor/webgriffe/multiwarehouse/tests/delivery-bundle-browser.mjs
+php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-bundle.php --cleanup-browser
+```
+
+Indexing and cleanup are restricted to marked fixture products. Always clean up,
+including after failures. No full cache flush or full catalogue reindex is needed.
 
 Update 1.0.2
 Label usage example:

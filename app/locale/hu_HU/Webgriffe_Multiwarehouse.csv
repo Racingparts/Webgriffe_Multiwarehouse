@@ -1,6 +1,7 @@
 "Estimated delivery: %s","Becsült kézbesítés: %s"
 "With home delivery, usually %s business days.","Házhozszállítással várhatóan %s munkanap."
 "Select a product option to see the estimated delivery.","A becsült kézbesítéshez válassz termékváltozatot."
+"Select the bundle items to see the estimated delivery.","A becsült kézbesítéshez válaszd ki a csomag összetevőit."
 "Estimated for domestic home delivery. Advance payment may affect the dates.","Belföldi házhozszállításra becsülve. Előrefizetésnél az időpont a fizetés beérkezésétől is függ."
 "Delivery estimate","Becsült kézbesítés"
 "Minimum delivery time (business days)","Kézbesítési idő minimuma (munkanap)"

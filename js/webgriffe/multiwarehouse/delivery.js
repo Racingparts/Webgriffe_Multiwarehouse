@@ -5,16 +5,31 @@
         var slot = block.closest('[data-wgmulti-delivery-slot]');
         if (block.dataset.initialized) { return; }
         if (!form || !window.fetch) { if (slot) { slot.hidden = true; } return; }
-        // Amasty may preselect a variant in a later window-load handler.
-        if (document.readyState !== 'complete' && form.querySelector('[name^="super_attribute["]')) {
+        // Product widgets may initialize selections and quantities in later load handlers.
+        if (document.readyState !== 'complete' && form.querySelector('[name^="super_attribute["], [name^="bundle_option["]')) {
             window.addEventListener('load', function () { setTimeout(function () { init(block); }, 0); }, {once: true});
             return;
         }
         block.dataset.initialized = '1';
         var sequence = 0, timer;
-        function getSignature() {
-            return Array.prototype.map.call(form.querySelectorAll('[name="qty"], [name^="super_attribute["]'), function (el) { return el.name + '=' + el.value; }).join('&');
+        var fields = '[name="qty"], [name^="super_attribute["]';
+        if (form.querySelector('[name^="bundle_option["]')) {
+            fields += ', [name^="bundle_option["], [name^="bundle_option_qty["], [name^="bundle_selection_qty["], [name^="options["]';
         }
+        function getData() {
+            var data = new URLSearchParams();
+            form.querySelectorAll(fields).forEach(function (field) {
+                if (field.disabled || field.type === 'file' || (/^(checkbox|radio)$/.test(field.type) && !field.checked)) { return; }
+                if (field.multiple && field.options) {
+                    Array.prototype.forEach.call(field.options, function (option) {
+                        if (option.selected && !option.disabled) { data.append(field.name, option.value); }
+                    });
+                } else { data.append(field.name, field.value); }
+            });
+            if (!data.has('qty')) { data.set('qty', '1'); }
+            return data;
+        }
+        function getSignature() { return getData().toString(); }
         var signature = getSignature();
         function refresh() {
             // Dependent selects may change after the capturing input/change handler.
@@ -22,13 +37,8 @@
             var request = ++sequence;
             block.hidden = true;
             if (slot) { slot.hidden = false; }
-            var data = new URLSearchParams();
+            var data = getData();
             data.set('product', block.dataset.product);
-            var qty = form.querySelector('[name="qty"]');
-            data.set('qty', qty ? qty.value : '1');
-            form.querySelectorAll('[name^="super_attribute["]').forEach(function (field) {
-                if (!field.disabled && (!/^(checkbox|radio)$/.test(field.type) || field.checked)) { data.set(field.name, field.value); }
-            });
             fetch(block.dataset.url, {method: 'POST', credentials: 'omit', cache: 'no-store',
                 headers: {'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'}, body: data.toString()})
                 .then(function (response) { if (!response.ok) { throw new Error('Unavailable'); } return response.json(); })
@@ -56,7 +66,7 @@
             timer = setTimeout(refresh, 180);
         }
         function changed(event) {
-            if (event.target.matches('[name="qty"], [name^="super_attribute["]')) { schedule(); }
+            if (event.target.matches(fields)) { schedule(); }
         }
         form.addEventListener('change', changed, true);
         form.addEventListener('input', changed, true);

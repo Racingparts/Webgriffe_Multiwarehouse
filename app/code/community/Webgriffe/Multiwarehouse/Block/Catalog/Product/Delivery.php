@@ -16,7 +16,7 @@ class Webgriffe_Multiwarehouse_Block_Catalog_Product_Delivery extends Mage_Core_
     {
         $product = $this->getProduct();
         if (!Mage::getStoreConfigFlag('catalog/wgmulti_delivery/enabled') || !$product
-            || !in_array($product->getTypeId(), array('simple', 'configurable'), true)) {
+            || !in_array($product->getTypeId(), array('simple', 'configurable', 'bundle'), true)) {
             return '';
         }
         return parent::_toHtml();

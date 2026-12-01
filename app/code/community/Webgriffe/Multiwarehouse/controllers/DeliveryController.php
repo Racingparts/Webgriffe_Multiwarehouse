@@ -25,7 +25,11 @@ class Webgriffe_Multiwarehouse_DeliveryController extends Mage_Core_Controller_F
                     && is_array($attributes) && count($attributes) <= 30) {
                     $product = Mage::getModel('catalog/product')->setStoreId(Mage::app()->getStore()->getId())->load((int)$id);
                     if ($product->getVisibility() != Mage_Catalog_Model_Product_Visibility::VISIBILITY_NOT_VISIBLE) {
-                        $result = Mage::getModel('wgmulti/delivery_estimate')->estimate($product, (float)$qty, $attributes) ?: $result;
+                        $bundle = array();
+                        foreach (array('bundle_option', 'bundle_option_qty', 'bundle_selection_qty', 'options') as $key) {
+                            $bundle[$key] = $this->getRequest()->getPost($key, array());
+                        }
+                        $result = Mage::getModel('wgmulti/delivery_estimate')->estimate($product, (float)$qty, $attributes, $bundle) ?: $result;
                     }
                 }
                 if ($result['status'] === 'estimate') {
@@ -36,7 +40,9 @@ class Webgriffe_Multiwarehouse_DeliveryController extends Mage_Core_Controller_F
                     $days = $result['min_days'] === $result['max_days'] ? (string)$result['min_days'] : $result['min_days'] . '-' . $result['max_days'];
                     $result['detail'] = Mage::helper('wgmulti')->__('With home delivery, usually %s business days.', $days);
                 } elseif ($result['status'] === 'choose_options') {
-                    $result['label'] = Mage::helper('wgmulti')->__('Select a product option to see the estimated delivery.');
+                    $result['label'] = isset($product) && $product->getTypeId() === 'bundle'
+                        ? Mage::helper('wgmulti')->__('Select the bundle items to see the estimated delivery.')
+                        : Mage::helper('wgmulti')->__('Select a product option to see the estimated delivery.');
                 }
             } catch (Throwable $e) {
                 Mage::logException($e);

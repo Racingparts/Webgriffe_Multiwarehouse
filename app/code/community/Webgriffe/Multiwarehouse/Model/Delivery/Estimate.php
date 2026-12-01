@@ -2,10 +2,16 @@
 
 class Webgriffe_Multiwarehouse_Model_Delivery_Estimate
 {
-    public function estimate(Mage_Catalog_Model_Product $product, float $qty, array $attributes = array()): ?array
+    public function estimate(Mage_Catalog_Model_Product $product, float $qty, array $attributes = array(), array $bundle = array()): ?array
     {
         if (!is_finite($qty) || $qty <= 0 || $qty > 1000000 || !$this->available($product)) {
             return null;
+        }
+        if ($product->getTypeId() === 'bundle') {
+            if (!$this->stockAllows($product, $qty, false)) {
+                return null;
+            }
+            return Mage::getModel('wgmulti/delivery_bundle')->estimate($product, $qty, $bundle);
         }
         if ($product->getTypeId() === 'configurable') {
             $type = $product->getTypeInstance(true);
@@ -30,12 +36,21 @@ class Webgriffe_Multiwarehouse_Model_Delivery_Estimate
         if ($product->getTypeId() !== 'simple') {
             return null;
         }
-        $stock = Mage::getModel('cataloginventory/stock_item')->loadByProduct($product);
-        if (!$stock->getId() || (!$stock->getIsQtyDecimal() && floor($qty) !== $qty)
-            || $qty < (float)$stock->getMinSaleQty() || ((float)$stock->getMaxSaleQty() > 0 && $qty > (float)$stock->getMaxSaleQty())
-            || $stock->checkQtyIncrements($qty)->getHasError()
-            || ($stock->getManageStock() && (!$stock->getIsInStock()
-            || (float)$stock->getQty() - (float)$stock->getMinQty() + 0.00001 < $qty))) {
+        return $this->simpleEstimate($product, $qty, true);
+    }
+
+    /** Bundle callers validate each selection's purchase limits before aggregating stock. */
+    public function estimateRequiredStock(Mage_Catalog_Model_Product $product, float $qty): ?array
+    {
+        if ($product->getTypeId() !== 'simple' || !is_finite($qty) || $qty <= 0 || $qty > 1000000 || !$this->available($product)) {
+            return null;
+        }
+        return $this->simpleEstimate($product, $qty, false);
+    }
+
+    protected function simpleEstimate(Mage_Catalog_Model_Product $product, float $qty, bool $checkSaleLimits): ?array
+    {
+        if (!$this->stockAllows($product, $qty, true, $checkSaleLimits)) {
             return null;
         }
         $resource = Mage::getSingleton('core/resource');
@@ -66,6 +81,17 @@ class Webgriffe_Multiwarehouse_Model_Delivery_Estimate
         return $product->getId() && (int)$product->getStatus() === Mage_Catalog_Model_Product_Status::STATUS_ENABLED
             && in_array((int)Mage::app()->getStore($product->getStoreId())->getWebsiteId(), array_map('intval', $product->getWebsiteIds()), true)
             && $product->isSalable();
+    }
+
+    protected function stockAllows(Mage_Catalog_Model_Product $product, float $qty, bool $checkQuantity = true, bool $checkSaleLimits = true): bool
+    {
+        $stock = Mage::getModel('cataloginventory/stock_item')->loadByProduct($product);
+        return $stock->getId() && ($stock->getIsQtyDecimal() || floor($qty) === $qty)
+            && (!$checkSaleLimits || ($qty >= (float)$stock->getMinSaleQty()
+                && ((float)$stock->getMaxSaleQty() <= 0 || $qty <= (float)$stock->getMaxSaleQty())
+                && !$stock->checkQtyIncrements($qty)->getHasError()))
+            && (!$stock->getManageStock() || ($stock->getIsInStock()
+                && (!$checkQuantity || (float)$stock->getQty() - (float)$stock->getMinQty() + 0.00001 >= $qty)));
     }
 
     public function allocate(array $rows, float $qty): ?array

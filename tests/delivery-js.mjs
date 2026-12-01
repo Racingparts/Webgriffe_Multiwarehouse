@@ -76,6 +76,25 @@ assert.equal(label.textContent, 'New variant');
 assert.equal(block.hidden, false);
 handlers.change(event); flushTimers();
 assert.equal(requests.length, beforeReselect + 1, 'An unchanged final variant remains deduplicated');
+const checkbox = {name: 'bundle_option[10][]', type: 'checkbox', value: '101', checked: false};
+const secondCheckbox = {name: 'bundle_option[10][]', type: 'checkbox', value: '102', checked: true};
+const multi = {name: 'bundle_option[20][]', multiple: true,
+    options: [{value: '201', selected: true}, {value: '202', selected: true}, {value: '203', selected: true, disabled: true}]};
+const componentQty = {name: 'bundle_selection_qty[101]', value: '3'};
+attributes.push(checkbox, secondCheckbox, multi, componentQty,
+    {name: 'bundle_option_qty[10]', value: '99', disabled: true}, {name: 'options[30]', type: 'file', value: 'must-not-send'});
+handlers.change(event); flushTimers();
+let serialized = new URLSearchParams(requests.at(-1).options.body);
+assert.deepEqual(serialized.getAll(checkbox.name), ['102'], 'Unchecked choices omitted');
+assert.deepEqual(serialized.getAll(multi.name), ['201', '202'], 'Multiple selected values preserved');
+assert.equal(serialized.get(componentQty.name), '3');
+assert.equal(serialized.has('bundle_option_qty[10]'), false, 'Disabled quantities omitted');
+assert.equal(serialized.has('options[30]'), false, 'Files never sent to estimation');
+const beforeCheck = requests.length;
+checkbox.checked = true; handlers.change(event); flushTimers();
+assert.equal(requests.length, beforeCheck + 1, 'Checked state is part of the signature');
+serialized = new URLSearchParams(requests.at(-1).options.body);
+assert.deepEqual(serialized.getAll(checkbox.name), ['101', '102']);
 // Model both load-handler orderings: Amasty before and after the delivery handler.
 for (const amastyFirst of [true, false]) {
     const listeners = {}, pending = [], calls = [];
