@@ -38,22 +38,30 @@ cutoff/on a non-business day. Zero days means that starting day; positive days
 are counted after it. The default UI disclaimer identifies domestic home
 delivery and notes that advance payment can shift the estimate.
 
-The product-page block is added to `product.info.extrahint`. A read-only POST
-to `wgmulti/delivery/estimate` returns current dates with private/no-store
-headers and an Amasty FPC exclusion. The cacheable HTML contains only product
-ID, store URL and an empty placeholder, never dates, quantities or session IDs.
-Quantity and configurable changes refresh the estimate, including theme
-controls that do not emit native events. Stale in-flight responses are ignored.
-Visible open tabs refresh at cutoff/midnight or within five minutes. An unknown
-estimate or request failure hides the block. The calculation is a quote, not a
-guaranteed delivery date. LMS styling is owned by `lms/design`: its layout moves
+The product-page block is added to `product.info.extrahint`. Its cacheable HTML
+contains only an empty placeholder, product ID and store URL, never delivery
+dates. One initial AJAX request reads the current quantity and selected variant.
+For configurable products it waits until synchronous window-load handlers finish,
+so Amasty's automatic variant selection is included in that first request.
+There is no polling, visibility handler, page-show handler or periodic refresh.
+An already open page keeps its displayed date until an actual selection/quantity
+change or a page reload. No Amasty FPC source or block-cache configuration changes
+are needed: the read-only POST to `wgmulti/delivery/estimate` uses private/no-store
+headers and the existing FPC exclusion.
+
+Input/change events and delegated Porto quantity / Amasty swatch clicks
+replace periodic value checking. Stale in-flight responses are ignored. Unknown
+estimates and request failures hide the block; pages without fetch support do not
+show an estimate. The calculation is a quote, not a guaranteed
+delivery date. LMS styling is owned by `lms/design`: its layout moves
 the block to the first child position under `product.info.addtocart`, directly
 below the cart button and ahead of payment calculators. Its compact template
 omits the optional disclaimer; the JS supports templates without that element.
-Its slot reserves compact space while a fresh estimate is loading, including
-quantity/variant changes. Unavailable estimates and request failures collapse
-the slot; a subsequent successful estimate restores it. The reserved HTML
-contains no cached date or customer data.
+Its slot reserves compact space during quantity/variant changes. Unavailable
+estimates and request failures collapse the slot; a later selection can restore it.
+Bundle products remain unsupported: their chosen selections, component quantities,
+shared stock and full-order completion need a separate implementation. A bundle
+parent's interval must never be treated as an estimate for its components.
 
 Deployment: back up the database, deploy the package and matching theme, clean
 config/layout/translate caches, then apply only this module's pending setup:
@@ -66,8 +74,8 @@ The installer validates the two warehouse columns and product attributes and
 does not enable the feature or fill any intervals. Clean config/layout/translate
 caches again, set reviewed lead times and calendar, and enable for the desired
 store. No full reindex or full cache flush is required. Existing FPC pages may
-need targeted product-tag invalidation to obtain the new placeholder/assets;
-the live estimate itself is never stored in FPC. The modman map includes all
+need targeted product-tag invalidation to obtain the empty placeholder/assets;
+the estimate itself is never stored in FPC. The modman map includes all
 new JS/template/translation/CLI files.
 
 Checks (run from the project root):
@@ -76,6 +84,7 @@ Checks (run from the project root):
 php8.3 vendor/webgriffe/multiwarehouse/tests/delivery.php
 php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-integration.php
 php8.3 vendor/webgriffe/multiwarehouse/tests/delivery-admin.php
+node vendor/webgriffe/multiwarehouse/tests/delivery-js.mjs
 ```
 
 The admin rendering test checks native Inventory integration, locked fields,

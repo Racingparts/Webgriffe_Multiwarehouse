@@ -52,15 +52,8 @@ class Webgriffe_Multiwarehouse_Model_Delivery_Estimate
         $now = new DateTimeImmutable('now', new DateTimeZone(Mage::getStoreConfig('general/locale/timezone', $storeId)));
         $dates = $calendar->dates($interval, $now, trim((string)Mage::getStoreConfig('catalog/wgmulti_delivery/cutoff', $storeId)),
             $calendar->excludedDates((string)Mage::getStoreConfig('catalog/wgmulti_delivery/excluded_dates', $storeId)));
-        $refresh = $now->modify('tomorrow')->setTime(0, 0);
-        $cutoff = trim((string)Mage::getStoreConfig('catalog/wgmulti_delivery/cutoff', $storeId));
-        if ($cutoff !== '' && $now->format('H:i') < $cutoff) {
-            list($hour, $minute) = array_map('intval', explode(':', $cutoff));
-            $refresh = $now->setTime($hour, $minute);
-        }
         return array('status' => 'estimate', 'min_days' => $interval[0], 'max_days' => $interval[1],
-            'min_date' => $dates[0], 'max_date' => $dates[1],
-            'refresh_after' => max(1, min(300, $refresh->getTimestamp() - $now->getTimestamp() + 1)));
+            'min_date' => $dates[0], 'max_date' => $dates[1]);
     }
 
     protected function available(Mage_Catalog_Model_Product $product): bool

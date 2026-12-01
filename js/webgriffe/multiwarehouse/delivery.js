@@ -3,13 +3,22 @@
     function init(block) {
         var form = document.getElementById('product_addtocart_form');
         var slot = block.closest('[data-wgmulti-delivery-slot]');
+        if (block.dataset.initialized) { return; }
         if (!form || !window.fetch) { if (slot) { slot.hidden = true; } return; }
-        var sequence = 0, timer, expiry;
+        // Amasty may preselect a variant in a later window-load handler.
+        if (document.readyState !== 'complete' && form.querySelector('[name^="super_attribute["]')) {
+            window.addEventListener('load', function () { setTimeout(function () { init(block); }, 0); }, {once: true});
+            return;
+        }
+        block.dataset.initialized = '1';
+        var sequence = 0, timer;
         function getSignature() {
             return Array.prototype.map.call(form.querySelectorAll('[name="qty"], [name^="super_attribute["]'), function (el) { return el.name + '=' + el.value; }).join('&');
         }
         var signature = getSignature();
         function refresh() {
+            // Dependent selects may change after the capturing input/change handler.
+            signature = getSignature();
             var request = ++sequence;
             block.hidden = true;
             if (slot) { slot.hidden = false; }
@@ -34,34 +43,30 @@
                     var notice = block.querySelector('.wgmulti-delivery__notice');
                     if (notice) { notice.hidden = result.status !== 'estimate'; }
                     block.hidden = false;
-                    clearTimeout(expiry);
-                    if (result.refresh_after) {
-                        expiry = setTimeout(function () { if (!document.hidden) { schedule(); } }, Math.max(1, Math.min(300, result.refresh_after)) * 1000);
-                    }
                 }).catch(function () { if (request === sequence) { block.hidden = true; if (slot) { slot.hidden = true; } } });
         }
         function schedule() {
-            signature = getSignature();
+            var next = getSignature();
+            if (next === signature) { return; }
+            signature = next;
             ++sequence;
             block.hidden = true;
             if (slot) { slot.hidden = false; }
             clearTimeout(timer);
-            clearTimeout(expiry);
             timer = setTimeout(refresh, 180);
         }
         function changed(event) {
             if (event.target.matches('[name="qty"], [name^="super_attribute["]')) { schedule(); }
         }
-        form.addEventListener('change', changed);
-        form.addEventListener('input', changed);
-        // Porto quantity buttons and some configurable widgets update values without native input events.
-        setInterval(function () {
-            if (document.hidden) { return; }
-            var next = getSignature();
-            if (next !== signature) { signature = next; schedule(); }
-        }, 700);
-        document.addEventListener('visibilitychange', function () { if (!document.hidden) { schedule(); } });
-        window.addEventListener('pageshow', schedule);
+        form.addEventListener('change', changed, true);
+        form.addEventListener('input', changed, true);
+        // These theme widgets change values without emitting native input events.
+        form.addEventListener('click', function (event) {
+            if (event.target.closest('.qty_inc, .qty_dec, [id^="amconf-image-"], [onclick*="clearConfig"]')) {
+                setTimeout(schedule, 0);
+            }
+        }, true);
+        form.addEventListener('reset', function () { setTimeout(schedule, 0); });
         refresh();
     }
     function ready() { document.querySelectorAll('[data-wgmulti-delivery]').forEach(init); }

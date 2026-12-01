@@ -47,17 +47,25 @@ try {
         }
         await call('Page.enable');
         await call('Emulation.setDeviceMetricsOverride', {width: context ? 390 : 1366, height: 900, deviceScaleFactor: 1, mobile: !!context});
-        await call('Page.addScriptToEvaluateOnNewDocument', {source: `(()=>{const fetchOriginal=window.fetch;window.fetch=function(input,options){if(String(input).includes('/wgmulti/delivery/estimate')){if(window.deliveryTestFailure){return Promise.reject(new Error('Simulated failure'));}return new Promise(resolve=>setTimeout(resolve,2000)).then(()=>fetchOriginal.call(this,input,options));}return fetchOriginal.call(this,input,options);};})()`});
+        await call('Page.addScriptToEvaluateOnNewDocument', {source: `(()=>{const fetchOriginal=window.fetch;window.deliveryRequests=0;window.fetch=function(input,options){if(String(input).includes('/wgmulti/delivery/estimate')){window.deliveryRequests++;if(window.deliveryTestFailure){return Promise.reject(new Error('Simulated failure'));}return new Promise(resolve=>setTimeout(resolve,2000)).then(()=>fetchOriginal.call(this,input,options));}return fetchOriginal.call(this,input,options);};})()`});
         await call('Page.navigate', {url: base + '/catalog/product/view/id/' + data.products[0] + '/'});
         await waitFor(`document.querySelector('[data-wgmulti-delivery-slot]') && document.readyState==='complete'`, 'Reserved delivery space');
         const reserved = await evaluate(`(()=>{const s=document.querySelector('[data-wgmulti-delivery-slot]'),b=s.querySelector('[data-wgmulti-delivery]');return {height:s.getBoundingClientRect().height,top:s.getBoundingClientRect().top+scrollY,hidden:b.hidden};})()`);
         if (!reserved.hidden || reserved.height < 57) { throw new Error('Initial estimate space not reserved: '+JSON.stringify(reserved)); }
+        await waitFor('window.deliveryRequests === 1 && !document.querySelector("[data-wgmulti-delivery]").hidden', 'Single initial AJAX');
+        const serverHtml = await evaluate(`fetch(location.href).then(r=>r.text())`);
+        if (/wgmulti-delivery__label[^>]*>[^<]+/.test(serverHtml) || serverHtml.includes('1-2 munkanap')) { throw new Error('Cacheable HTML must not contain delivery dates.'); }
+        await evaluate(`document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('pageshow'));`);
+        await sleep(900);
+        if (await evaluate('window.deliveryRequests') !== 1 || !await evaluate('!document.querySelector("[data-wgmulti-delivery]").hidden')) { throw new Error('Lifecycle event refreshed or hid the estimate.'); }
         await waitFor('document.querySelector("[data-wgmulti-delivery]")?.hidden === false', 'Simple product estimate');
         const filled = await evaluate(`(()=>{const s=document.querySelector('[data-wgmulti-delivery-slot]');return {height:s.getBoundingClientRect().height,top:s.getBoundingClientRect().top+scrollY};})()`);
         if (Math.abs(filled.height-reserved.height)>1 || Math.abs(filled.top-reserved.top)>1) { throw new Error('Estimate changed reserved layout: '+JSON.stringify({reserved,filled})); }
         await evaluate(`(()=>{document.querySelector('#zec-close')?.click(); [...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Összes elutasítása')?.click();})()`);
         const before = await evaluate('document.querySelector("[data-wgmulti-delivery]").textContent');
         if (!before.includes('Becsült kézbesítés') || !before.includes('1-2 munkanap')) { throw new Error('Incorrect initial estimate: ' + before); }
+        await evaluate(`document.querySelector('.add-to-cart .qty_inc').click()`);
+        await waitFor(`window.deliveryRequests === 2 && !document.querySelector('[data-wgmulti-delivery]').hidden`, 'Porto quantity click refreshes without polling');
         await evaluate(`(()=>{const q=document.querySelector('[name="qty"]');q.value='3';q.dispatchEvent(new Event('input',{bubbles:true}));})()`);
         await waitFor(`document.querySelector('[data-wgmulti-delivery]')?.textContent.includes('5-7 munkanap') && !document.querySelector('[data-wgmulti-delivery]').hidden`, 'Split warehouse estimate');
         for (const [width, height] of [[1366, 900], [390, 844]]) {
@@ -82,12 +90,12 @@ try {
         const api = await evaluate(`(async()=>{const r=await fetch('/wgmulti/delivery/estimate/?___store=default',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'product=${data.products[0]}&qty=1'});return {cache:r.headers.get('Cache-Control'),body:await r.json()};})()`);
         if (!api.cache?.includes('no-store') || api.body.min_days !== 1) { throw new Error('Unsafe or incorrect API response.'); }
         await call('Page.navigate', {url: base + '/catalog/product/view/id/' + data.products[2] + '/'});
-        await waitFor(`document.querySelector('[data-wgmulti-delivery]')?.dataset.product === '${data.products[2]}'`, 'Configurable page');
+        await waitFor(`document.readyState === 'complete' && document.querySelector('[data-wgmulti-delivery]')?.dataset.initialized === '1' && document.querySelector('[data-wgmulti-delivery]')?.dataset.product === '${data.products[2]}'`, 'Configurable page');
         await evaluate(`(()=>{const s=document.querySelector('[name="super_attribute[${data.color_attribute}]"]');if(!s)throw Error('Missing configurable selector');s.value='34231';s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
         await waitFor(`!document.querySelector('[data-wgmulti-delivery]').hidden && document.querySelector('[data-wgmulti-delivery]').textContent.includes('3-5 munkanap')`, 'Selected variant estimate');
         if (!await evaluate(`document.querySelectorAll('[data-wgmulti-delivery]').length === 1 && !!document.querySelector('[data-wgmulti-delivery]').closest('.add-to-cart')`)) { throw new Error('Configurable estimate is not under its cart button.'); }
         await browser('Target.disposeBrowserContext', {browserContextId});
-        console.log('PASS: isolated context ' + (context + 1) + ', desktop/mobile, quantity changes, stock shortfall, selected variant and no-store response.');
+        console.log('PASS: isolated context ' + (context + 1) + ', single initial AJAX, date-free HTML, no lifecycle refresh, Porto quantity button, desktop/mobile, stock shortfall, variant and no-store response.');
     }
 } finally {
     if (browser) { try { await browser('Browser.close'); } catch {} }
